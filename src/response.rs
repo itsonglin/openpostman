@@ -1,13 +1,46 @@
 //! Response viewer: status line, Pretty/Raw/Preview body, response headers and empty states.
 
-use crate::icons::{draw_copy_icon, draw_magnifier_icon};
-use crate::models::{format_size, RawType};
+use crate::icons::{
+    draw_copy_icon, draw_dropdown_triangle, draw_magnifier_icon, draw_wrap_icon,
+};
+use crate::models::format_size;
 use crate::request::RequestTab;
 use crate::theme::*;
 use crate::widgets::{draw_section_tab, hline, vline};
 use eframe::egui::{
-    self, Align, Color32, Label, Layout, Pos2, Rect, RichText, Stroke, TextWrapMode, Ui, Vec2,
+    self, Align, Align2, Color32, CursorIcon, FontId, Frame, Label, Layout, Pos2, Rect, RichText,
+    Rounding, Sense, Stroke, TextWrapMode, Ui, Vec2,
 };
+
+/// Content-type selector options shown in the Pretty toolbar.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ResponseFormat {
+    Json,
+    Xml,
+    Html,
+    Text,
+    Auto,
+}
+
+impl ResponseFormat {
+    pub(crate) const ALL: [ResponseFormat; 5] = [
+        ResponseFormat::Json,
+        ResponseFormat::Xml,
+        ResponseFormat::Html,
+        ResponseFormat::Text,
+        ResponseFormat::Auto,
+    ];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            ResponseFormat::Json => "JSON",
+            ResponseFormat::Xml => "XML",
+            ResponseFormat::Html => "HTML",
+            ResponseFormat::Text => "Text",
+            ResponseFormat::Auto => "Auto",
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ResponseSection {
@@ -150,51 +183,21 @@ pub(crate) fn draw_response_empty_state(ui: &mut Ui) {
 
 pub(crate) fn draw_response_body(ui: &mut Ui, tab: &mut RequestTab) {
     let w = ui.available_width();
+    // 8px padding above and below the toolbar buttons.
+    ui.add_space(8.0);
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
-        ui.add_space(8.0);
-        for (label, view) in [
-            ("Pretty", ResponseView::Pretty),
-            ("Raw", ResponseView::Raw),
-            ("Preview", ResponseView::Preview),
-        ] {
-            let r = ui.add_sized(
-                [60.0, 26.0],
-                egui::Button::new(RichText::new(label).size(12.0).color(TEXT))
-                    .fill(if tab.response_view == view {
-                        LIGHT_FILL
-                    } else {
-                        WHITE
-                    })
-                    .stroke(Stroke::NONE),
-            );
-            if r.clicked() {
-                tab.response_view = view;
-            }
-        }
-        ui.add_space(8.0);
-        egui::ComboBox::from_id_source("response_format")
-            .selected_text(tab.raw_type.short_label())
-            .width(74.0)
-            .height(26.0)
-            .show_ui(ui, |ui| {
-                for rt in RawType::ALL {
-                    ui.selectable_label(false, rt.short_label());
-                }
-            });
-        let fmt = ui.add_sized(
-            [30.0, 26.0],
-            egui::Button::new("").fill(WHITE).stroke(Stroke::NONE),
-        );
-        let fc = fmt.rect.center();
-        for dy in [-3.0, 0.0, 3.0] {
-            ui.painter().line_segment(
-                [Pos2::new(fc.x - 6.0, fc.y + dy), Pos2::new(fc.x + 6.0, fc.y + dy)],
-                Stroke::new(1.3, ORANGE),
-            );
+        ui.spacing_mut().item_spacing = Vec2::new(0.0, 0.0);
+        ui.add_space(10.0);
+        draw_view_switcher(ui, tab);
+        // Content-type selector and Wrap Line toggle only apply to Pretty.
+        if tab.response_view == ResponseView::Pretty {
+            ui.add_space(8.0);
+            draw_format_combo(ui, tab);
+            ui.add_space(8.0);
+            draw_wrap_toggle(ui, tab);
         }
         ui.allocate_ui_with_layout(
-            Vec2::new(ui.available_width(), 26.0),
+            Vec2::new(ui.available_width(), 28.0),
             Layout::right_to_left(Align::Center),
             |ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
@@ -207,6 +210,7 @@ pub(crate) fn draw_response_body(ui: &mut Ui, tab: &mut RequestTab) {
             },
         );
     });
+    ui.add_space(8.0);
     hline(ui, ui.cursor().top());
 
     let Some(resp) = &tab.response else {
@@ -220,17 +224,33 @@ pub(crate) fn draw_response_body(ui: &mut Ui, tab: &mut RequestTab) {
         return;
     }
 
-    let text = if tab.response_view == ResponseView::Pretty {
+    let view = tab.response_view;
+    let format = tab.response_format;
+    let wrap = tab.response_wrap;
+    let text = if view == ResponseView::Pretty {
         resp.pretty_body()
     } else {
         resp.body_text()
     };
-    let is_json = tab.response_view == ResponseView::Pretty
-        && (resp.content_type.contains("json") || text.trim_start().starts_with('{') || text.trim_start().starts_with('['));
+    let is_json = view == ResponseView::Pretty
+        && match format {
+            ResponseFormat::Json => true,
+            ResponseFormat::Auto => {
+                resp.content_type.to_lowercase().contains("json")
+                    || text.trim_start().starts_with('{')
+                    || text.trim_start().starts_with('[')
+            }
+            _ => false,
+        };
     let job = highlighted_code(&text, is_json);
     let line_count = text.lines().count().max(1);
     let font = code_font();
     let row_h = ui.text_style_height(&egui::TextStyle::Monospace);
+    let wrap_mode = if wrap {
+        TextWrapMode::Wrap
+    } else {
+        TextWrapMode::Extend
+    };
 
     crate::widgets::thin_scroll_area(ui, true, "response_body_scroll", |ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -256,9 +276,205 @@ pub(crate) fn draw_response_body(ui: &mut Ui, tab: &mut RequestTab) {
             );
             vline(ui, ui.cursor().left());
             ui.add_space(10.0);
-            ui.add(Label::new(job).wrap_mode(TextWrapMode::Extend));
+            ui.add(Label::new(job).wrap_mode(wrap_mode));
         });
     });
+}
+
+/// Segmented Pretty / Raw / Preview control: one light-grey rounded track with
+/// the active option raised as a white bordered card, matching the reference.
+fn draw_view_switcher(ui: &mut Ui, tab: &mut RequestTab) {
+    const H: f32 = 28.0;
+    const PAD: f32 = 0.0;
+    const TEXT_PAD: f32 = 12.0;
+    let font = FontId::proportional(12.5);
+    let items = [
+        ("Pretty", ResponseView::Pretty),
+        ("Raw", ResponseView::Raw),
+        ("Preview", ResponseView::Preview),
+    ];
+    let mut widths = [0.0f32; 3];
+    for (i, (label, _)) in items.iter().enumerate() {
+        let text_w = ui
+            .painter()
+            .layout_no_wrap((*label).to_owned(), font.clone(), TEXT)
+            .size()
+            .x;
+        widths[i] = (text_w + TEXT_PAD * 2.0).max(50.0);
+    }
+    let total_w = widths.iter().sum::<f32>() + PAD * 2.0;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(total_w, H), Sense::hover());
+    let p = ui.painter().clone();
+    p.rect_filled(rect, Rounding::same(4.0), LIGHT_FILL);
+
+    let mut x = rect.left() + PAD;
+    for (i, (label, view)) in items.iter().enumerate() {
+        let item_rect = Rect::from_min_size(
+            Pos2::new(x, rect.top() + PAD),
+            Vec2::new(widths[i], H - PAD * 2.0),
+        );
+        let resp = ui.interact(
+            item_rect,
+            ui.id().with(("resp_view", tab.id, i)),
+            Sense::click(),
+        );
+        if resp.clicked() {
+            tab.response_view = *view;
+        }
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        let active = tab.response_view == *view;
+        let radius = if i == 0 {
+            Rounding {
+                nw: 4.0,
+                sw: 4.0,
+                ne: 0.0,
+                se: 0.0,
+            }
+        } else if i == items.len() - 1 {
+            Rounding {
+                nw: 0.0,
+                sw: 0.0,
+                ne: 4.0,
+                se: 4.0,
+            }
+        } else {
+            Rounding::same(0.0)
+        };
+        if active {
+            p.rect_filled(item_rect, radius, Color32::from_rgb(226, 226, 226));
+        } else if resp.hovered() {
+            p.rect_filled(item_rect, radius, Color32::from_rgb(236, 236, 236));
+        }
+        let color = if active {
+            TEXT
+        } else if resp.hovered() {
+            Color32::from_rgb(70, 70, 70)
+        } else {
+            Color32::from_rgb(100, 100, 100)
+        };
+        let galley = p.layout_no_wrap((*label).to_owned(), font.clone(), color);
+        p.galley(
+            Pos2::new(
+                item_rect.center().x - galley.size().x / 2.0,
+                item_rect.center().y - galley.size().y / 2.0,
+            ),
+            galley,
+            color,
+        );
+        x += widths[i];
+    }
+}
+
+/// Content-type dropdown ("JSON ▾") shown in the Pretty toolbar.
+fn draw_format_combo(ui: &mut Ui, tab: &mut RequestTab) {
+    const W: f32 = 92.0;
+    const H: f32 = 28.0;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(W, H), Sense::click());
+    let menu_id = ui.id().with(("resp_format_menu", tab.id));
+    let mut open = ui.memory(|m| m.data.get_temp::<bool>(menu_id).unwrap_or(false));
+    if resp.clicked() {
+        open = !open;
+    }
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    let fill = if open || resp.hovered() {
+        LIGHT_FILL_HOVER
+    } else {
+        LIGHT_FILL
+    };
+    let p = ui.painter();
+    p.rect_filled(rect, Rounding::same(4.0), fill);
+    let font = FontId::proportional(12.5);
+    let label = tab.response_format.label();
+    let galley = p.layout_no_wrap(label.to_string(), font, TEXT);
+    p.galley(
+        Pos2::new(rect.left() + 12.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        TEXT,
+    );
+    draw_dropdown_triangle(
+        ui.painter(),
+        Pos2::new(rect.right() - 14.0, rect.center().y),
+        ICON_GRAY,
+    );
+
+    if open {
+        let ctx = ui.ctx().clone();
+        let area = egui::Area::new(menu_id.with("popup"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(Pos2::new(rect.left(), rect.bottom() + 2.0))
+            .show(&ctx, |ui| {
+                Frame::none()
+                    .fill(WHITE)
+                    .stroke(Stroke::new(1.0, BORDER_STRONG))
+                    .rounding(Rounding::same(3.0))
+                    .shadow(egui::epaint::Shadow {
+                        offset: Vec2::new(0.0, 2.0),
+                        blur: 8.0,
+                        spread: 0.0,
+                        color: Color32::from_black_alpha(36),
+                    })
+                    .inner_margin(egui::Margin::same(4.0))
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = Vec2::ZERO;
+                        ui.set_width(112.0);
+                        for fmt in ResponseFormat::ALL {
+                            let (r, item) =
+                                ui.allocate_exact_size(Vec2::new(112.0, 28.0), Sense::click());
+                            if item.hovered() {
+                                ui.painter().rect_filled(r, Rounding::same(2.0), LIGHT_FILL);
+                            }
+                            ui.painter().text(
+                                Pos2::new(r.left() + 10.0, r.center().y),
+                                Align2::LEFT_CENTER,
+                                fmt.label(),
+                                FontId::proportional(12.5),
+                                TEXT,
+                            );
+                            if item.clicked() {
+                                tab.response_format = fmt;
+                                open = false;
+                            }
+                        }
+                    });
+            });
+        if let Some(pos) = ui
+            .input(|i| i.pointer.interact_pos().filter(|_| i.pointer.primary_pressed()))
+        {
+            if !rect.contains(pos) && !area.response.rect.contains(pos) {
+                open = false;
+            }
+        }
+    }
+    ui.memory_mut(|m| m.data.insert_temp(menu_id, open));
+}
+
+/// Wrap Line toggle: orange when active, grey when off; tooltip "Wrap Line".
+fn draw_wrap_toggle(ui: &mut Ui, tab: &mut RequestTab) {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(30.0, 28.0), Sense::click());
+    if resp.clicked() {
+        tab.response_wrap = !tab.response_wrap;
+    }
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    let bg = if resp.hovered() {
+        LIGHT_FILL_HOVER
+    } else {
+        LIGHT_FILL
+    };
+    let p = ui.painter();
+    p.rect_filled(rect, Rounding::same(4.0), bg);
+    let color = if tab.response_wrap {
+        ORANGE
+    } else {
+        Color32::from_rgb(160, 160, 160)
+    };
+    draw_wrap_icon(p, rect.center(), color);
+    resp.on_hover_text("Wrap Line");
 }
 
 pub(crate) fn draw_response_headers(ui: &mut Ui, tab: &RequestTab) {

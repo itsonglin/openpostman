@@ -85,8 +85,52 @@ pub(crate) fn draw_dropdown_triangle(p: &egui::Painter, c: Pos2, color: Color32)
     p.add(egui::Shape::convex_polygon(tri.to_vec(), color, Stroke::NONE));
 }
 
-pub(crate) fn draw_magnifier_icon(p: &egui::Painter, c: Pos2, color: Color32) {
-    p.circle_stroke(c, 4.5, Stroke::new(1.4, color));
+/// "Wrap Line" icon: a full-width top line, a middle line that hooks down at
+/// the right and returns left into a filled left-pointing arrowhead, plus a
+/// short separate line at the lower left.
+pub(crate) fn draw_wrap_icon(p: &egui::Painter, c: Pos2, color: Color32) {
+    let stroke = Stroke::new(1.7, color);
+    let left = c.x - 7.5;
+    let right = c.x + 7.5;
+    let y_top = c.y - 5.5;
+    let y_mid = c.y;
+    let y_bot = c.y + 5.5;
+    // Top full-width line.
+    p.line_segment([Pos2::new(left, y_top), Pos2::new(right, y_top)], stroke);
+    // Middle line runs right, then curls down around the right edge.
+    let r = (y_bot - y_mid) / 2.0;
+    let hook_x = right - r;
+    p.line_segment([Pos2::new(left, y_mid), Pos2::new(hook_x, y_mid)], stroke);
+    let arc_c = Pos2::new(hook_x, y_mid + r);
+    let mut arc = Vec::with_capacity(13);
+    for i in 0..=12 {
+        let t = i as f32 / 12.0;
+        let a = -std::f32::consts::FRAC_PI_2 + t * std::f32::consts::PI;
+        arc.push(Pos2::new(arc_c.x + r * a.cos(), arc_c.y + r * a.sin()));
+    }
+    p.add(egui::Shape::line(arc, stroke));
+    // Lower row returns left into a solid left-pointing arrowhead.
+    let head_back = c.x + 2.6;
+    p.line_segment(
+        [Pos2::new(arc_c.x, y_bot), Pos2::new(head_back, y_bot)],
+        stroke,
+    );
+    let half_w = 3.6;
+    let tip = Pos2::new(head_back - half_w, y_bot);
+    let head = vec![
+        tip,
+        Pos2::new(head_back, y_bot - 3.1),
+        Pos2::new(head_back, y_bot + 3.1),
+    ];
+    p.add(egui::Shape::convex_polygon(head, color, Stroke::NONE));
+    // Short line on the lower left, separated from the arrow tip.
+    p.line_segment(
+        [Pos2::new(left, y_bot), Pos2::new(left + 4.6, y_bot)],
+        stroke,
+    );
+}
+
+pub(crate) fn draw_magnifier_icon(p: &egui::Painter, c: Pos2, color: Color32) {    p.circle_stroke(c, 4.5, Stroke::new(1.4, color));
     p.line_segment(
         [Pos2::new(c.x + 3.5, c.y + 3.5), Pos2::new(c.x + 7.5, c.y + 7.5)],
         Stroke::new(1.4, color),

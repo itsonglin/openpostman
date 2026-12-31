@@ -5,7 +5,7 @@ use crate::icons::{draw_chevron_down, draw_dropdown_triangle, draw_eye_icon, dra
 use crate::models::{
     BodyType, HistoryEntry, KeyValueRow, Method, RawType, RequestSnapshot, ResponseData,
 };
-use crate::response::{ResponseSection, ResponseView};
+use crate::response::{ResponseFormat, ResponseSection, ResponseView};
 use crate::theme::*;
 use crate::widgets::{
     draw_code_editor, draw_key_value_table, draw_placeholder_editor, draw_section_tab, hline,
@@ -57,6 +57,9 @@ pub(crate) struct RequestTab {
     pub(crate) response_error: Option<String>,
     pub(crate) response_section: ResponseSection,
     pub(crate) response_view: ResponseView,
+    pub(crate) response_format: ResponseFormat,
+    /// Whether Pretty view soft-wraps long lines (Wrap Line toggle).
+    pub(crate) response_wrap: bool,
     pub(crate) split: f32,
     pub(crate) sending: bool,
 }
@@ -85,7 +88,9 @@ impl RequestTab {
             response_error: None,
             response_section: ResponseSection::Body,
             response_view: ResponseView::Pretty,
-            split: 0.46,
+            response_format: ResponseFormat::Auto,
+            response_wrap: true,
+            split: 0.22,
             sending: false,
         }
     }
