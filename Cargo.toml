@@ -1,0 +1,22 @@
+[package]
+name = "open_postman"
+version = "0.1.0"
+edition = "2021"
+description = "A Postman-style HTTP client built in Rust"
+
+[dependencies]
+# "wgpu" adds a DirectX 12 fallback renderer for machines where OpenGL is
+# unavailable (RDP sessions, VMs, basic display drivers).
+eframe = { version = "=0.29.1", features = ["wgpu"] }
+egui = "=0.29.1"
+# eframe builds wgpu without the DX12 backend on Windows, so enable it here.
+wgpu = { version = "=22.1.0", default-features = false, features = ["dx12"] }
+ureq = { version = "=2.12.1", default-features = true, features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+percent-encoding = "2"
+
+[profile.release]
+opt-level = 2
+strip = "symbols"
