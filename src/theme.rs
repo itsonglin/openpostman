@@ -9,6 +9,7 @@ pub const BLUE: Color32 = Color32::from_rgb(33, 150, 243);
 pub const BLUE_HOVER: Color32 = Color32::from_rgb(25, 134, 222);
 pub const TEXT: Color32 = Color32::from_rgb(51, 51, 51);
 pub const TEXT_LIGHT: Color32 = Color32::from_rgb(140, 140, 140);
+pub const FIELD_TEXT: Color32 = Color32::from_rgb(80, 80, 80);
 pub const MUTED: Color32 = Color32::from_rgb(117, 117, 117);
 pub const BORDER: Color32 = Color32::from_rgb(229, 229, 229);
 pub const BORDER_STRONG: Color32 = Color32::from_rgb(210, 210, 210);
@@ -37,6 +38,12 @@ pub fn code_font() -> FontId {
 
 pub fn ui_font() -> FontId {
     FontId::proportional(13.0)
+}
+
+/// Font used only for the Body radio labels (`form-data`, `x-www-form-urlencoded`, ...).
+/// Segoe UI's lowercase `f` matches the Postman reference instead of reading as `F`.
+pub fn body_radio_font() -> FontId {
+    FontId::new(12.0, egui::FontFamily::Name("BodyFont".into()))
 }
 
 /// Build a syntax-highlighted layout job for JSON (falls back gracefully for plain text).
@@ -120,6 +127,21 @@ pub fn highlighted_code(text: &str, is_json: bool) -> LayoutJob {
 
 pub fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
+    // Segoe UI is used only for the Body radio labels: egui's bundled
+    // Ubuntu-Light lowercase 'f' reads like uppercase 'F' at 12px, while
+    // Segoe UI matches the Postman reference. Keeping it in a dedicated
+    // family leaves every other UI font and size untouched.
+    let mut body_family = Vec::new();
+    if let Ok(bytes) = std::fs::read("C:/Windows/Fonts/segoeui.ttf") {
+        fonts
+            .font_data
+            .insert("BodyFont".to_owned(), egui::FontData::from_owned(bytes));
+        body_family.push("BodyFont".to_owned());
+    }
+    body_family.push("Ubuntu-Light".to_owned()); // fallback bundled with egui
+    fonts
+        .families
+        .insert(egui::FontFamily::Name("BodyFont".into()), body_family);
     // Use the first available CJK font on the machine so Chinese text renders
     // even if DengXian is not installed (e.g. on a fresh Windows install).
     const CANDIDATES: [&str; 5] = [

@@ -45,7 +45,33 @@ fn encode_form_value(value: &str) -> String {
 
 fn build_body(snapshot: &RequestSnapshot) -> (Vec<u8>, Option<String>) {
     match snapshot.body_type {
-        BodyType::None | BodyType::Binary => (Vec::new(), None),
+        BodyType::None => (Vec::new(), None),
+        BodyType::Binary => match snapshot
+            .binary_file
+            .as_deref()
+            .and_then(|p| std::fs::read(p).ok())
+        {
+            Some(bytes) => {
+                let ext = snapshot
+                    .binary_file
+                    .as_deref()
+                    .and_then(|p| std::path::Path::new(p).extension())
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("");
+                let mime = match ext.to_ascii_lowercase().as_str() {
+                    "pdf" => "application/pdf",
+                    "png" => "image/png",
+                    "jpg" | "jpeg" => "image/jpeg",
+                    "gif" => "image/gif",
+                    "json" => "application/json",
+                    "txt" => "text/plain",
+                    "xml" => "application/xml",
+                    _ => "application/octet-stream",
+                };
+                (bytes, Some(mime.to_string()))
+            }
+            None => (Vec::new(), None),
+        },
         BodyType::Raw => (
             snapshot.raw_body.as_bytes().to_vec(),
             Some(snapshot.raw_type.mime().to_string()),
@@ -297,6 +323,7 @@ mod tests {
             body_type,
             raw_type: RawType::Json,
             raw_body: raw.into(),
+            binary_file: None,
             form_rows: vec![KeyValueRow {
                 enabled: true,
                 key: "a".into(),
@@ -309,6 +336,10 @@ mod tests {
                 value: "1 2".into(),
                 description: String::new(),
             }],
+            auth_type: Default::default(),
+            auth_token: String::new(),
+            auth_username: String::new(),
+            auth_password: String::new(),
         }
     }
 

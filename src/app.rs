@@ -240,7 +240,60 @@ impl PostmanApp {
             action = bar_action;
         }
         let rest_h = ui.available_height();
-        let req_h = (rest_h * tab.split).clamp(150.0, (rest_h - 170.0).max(150.0));
+        // Content-driven sections hug their content by default so the response
+        // pane sits right below the request content (no dead space), until the
+        // user drags the divider.
+        // Bulk-edit text areas fill the pane with their own split height, so
+        // auto-fit only applies to the key/value grids of Params and Headers.
+        let auto_fit = match tab.section {
+            crate::request::RequestSection::Params => !tab.params_bulk,
+            crate::request::RequestSection::Headers => !tab.headers_bulk,
+            crate::request::RequestSection::Authorization => true,
+            _ => false,
+        };
+        // Content-driven sections hug their content by default; that content
+        // height is also the top limit for the response pane (the divider
+        // stops there and cannot be dragged any higher). Other sections use
+        // the fixed minimum height.
+        let min_h = crate::request::MIN_REQ_H;
+        // Key/value grids (Params, Headers) show at most 4 rows: beyond that
+        // the request pane stops growing and a thin vertical scrollbar appears
+        // inside it (the user explicitly requested this compact default).
+        let content_cap = if auto_fit
+            && matches!(
+                tab.section,
+                crate::request::RequestSection::Params
+                    | crate::request::RequestSection::Headers
+            )
+        {
+            let line_h =
+                ui.fonts(|f| f.row_height(&egui::FontId::proportional(11.5)));
+            10.0 + line_h + 6.0 + 30.0 + 30.0 * 4.0
+        } else {
+            f32::INFINITY
+        };
+        let fit_h = if auto_fit && tab.req_content_h > 0.0 {
+            // 42px section-tab row + measured content + 2px safety margin.
+            (crate::request::SECTION_TAB_ROW_H + tab.req_content_h.min(content_cap) + 2.0)
+                .clamp(min_h, (rest_h - 170.0).max(min_h))
+        } else {
+            min_h
+        };
+        let req_h = if auto_fit && !tab.split_manual && tab.req_content_h > 0.0 {
+            fit_h
+        } else {
+            // Raw body gets a taller default request pane so the code editor
+            // is usable out of the box (the divider remains freely draggable).
+            let default_split = if !tab.split_manual
+                && tab.section == crate::request::RequestSection::Body
+                && tab.body_type == crate::models::BodyType::Raw
+            {
+                0.55
+            } else {
+                tab.split
+            };
+            (rest_h * default_split).clamp(fit_h, (rest_h - 170.0).max(fit_h))
+        };
         let editor_w = ui.available_width();
         let editor_rect =
             Rect::from_min_size(ui.cursor().min, Vec2::new(editor_w, req_h));
@@ -264,7 +317,7 @@ impl PostmanApp {
 
         // Resizable divider + response viewer (see `response_pane`).
         let tab = &mut self.tabs[self.active_tab];
-        crate::response_pane::draw_response_pane(ui, tab, rest_h);
+        crate::response_pane::draw_response_pane(ui, tab, rest_h, req_h, fit_h);
         action
     }
 }

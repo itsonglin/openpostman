@@ -35,10 +35,11 @@ pub(crate) struct HistoryMenuState {
 
 const HIST_ACTION_BTN: f32 = 22.0;
 const HIST_ACTION_GAP: f32 = 2.0;
-const HIST_ACTIONS_W: f32 = HIST_ACTION_BTN * 3.0 + HIST_ACTION_GAP * 2.0;
+/// The hover action buttons float over the URL text instead of reserving
+/// right-side space, so links get the full row width.
 const HIST_ACTIONS_RIGHT_PAD: f32 = 8.0;
-/// Space kept free on the right of each history row for the hover action buttons.
-const HIST_ACTIONS_RESERVE: f32 = HIST_ACTIONS_W + HIST_ACTIONS_RIGHT_PAD + 6.0;
+/// Small gap kept on the right so the text never touches the row edge.
+const HIST_TEXT_RIGHT_PAD: f32 = 10.0;
 /// Slightly gray background used for the sidebar header area (filter + tabs + Clear all strip).
 const SIDEBAR_HEADER_BG: Color32 = Color32::from_rgb(250, 250, 250);
 /// Bottom divider of the "Clear all" strip.
@@ -338,7 +339,7 @@ impl PostmanApp {
 
                     // Build the URL galley first so long URLs can wrap to two lines and the
                     // row height (and its hover/click rect) always matches the text.
-                    let text_w = (side_w - url_offset - HIST_ACTIONS_RESERVE).max(30.0);
+                    let text_w = (side_w - url_offset - HIST_TEXT_RIGHT_PAD).max(30.0);
                     let mut job = egui::text::LayoutJob::default();
                     job.wrap.max_width = text_w;
                     job.wrap.max_rows = 2;
@@ -450,9 +451,13 @@ fn history_action_rects(row_rect: Rect) -> [Rect; 3] {
     rects
 }
 
-/// Draws the plus / trash / ... buttons inside `row_rect` and returns which one was clicked.
+/// Draws the plus / trash / ... buttons floating over `row_rect` and returns which one was clicked.
 fn history_action_buttons(ui: &mut Ui, row_rect: Rect, base_id: egui::Id) -> Option<usize> {
     let rects = history_action_rects(row_rect);
+    // Opaque pill behind the whole button group so URL text underneath stays
+    // hidden while the actions are visible on hover.
+    let group = rects[0].union(rects[2]).expand2(Vec2::new(3.0, 3.0));
+    ui.painter().rect_filled(group, Rounding::same(4.0), LIGHT_FILL);
     let mut clicked = None;
     for (i, rect) in rects.into_iter().enumerate() {
         let r = ui.interact(rect, base_id.with(i + 1), Sense::click());

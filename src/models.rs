@@ -57,47 +57,81 @@ impl BodyType {
 pub enum RawType {
     Json,
     Text,
+    TextPlain,
     Javascript,
     Xml,
+    XmlText,
     Html,
 }
 
+impl Default for RawType {
+    fn default() -> Self {
+        RawType::Json
+    }
+}
+
 impl RawType {
-    pub const ALL: [RawType; 5] = [
+    /// Dropdown order matches the reference: Text / Text (text/plain) /
+    /// JSON / Javascript / XML (application/xml) / XML (text/xml) / HTML.
+    pub const ALL: [RawType; 7] = [
         RawType::Text,
+        RawType::TextPlain,
         RawType::Json,
         RawType::Javascript,
         RawType::Xml,
+        RawType::XmlText,
         RawType::Html,
     ];
 
     pub fn label(self) -> &'static str {
         match self {
+            RawType::Text => "Text",
+            RawType::TextPlain => "Text (text/plain)",
             RawType::Json => "JSON (application/json)",
-            RawType::Text => "Text (text/plain)",
-            RawType::Javascript => "JavaScript (application/javascript)",
+            RawType::Javascript => "Javascript (application/javascript)",
             RawType::Xml => "XML (application/xml)",
+            RawType::XmlText => "XML (text/xml)",
             RawType::Html => "HTML (text/html)",
         }
     }
 
     pub fn short_label(self) -> &'static str {
         match self {
+            RawType::Text | RawType::TextPlain => "Text",
             RawType::Json => "JSON",
-            RawType::Text => "Text",
-            RawType::Javascript => "JavaScript",
-            RawType::Xml => "XML",
+            RawType::Javascript => "Javascript",
+            RawType::Xml | RawType::XmlText => "XML",
             RawType::Html => "HTML",
         }
     }
 
     pub fn mime(self) -> &'static str {
         match self {
+            RawType::Text | RawType::TextPlain => "text/plain",
             RawType::Json => "application/json",
-            RawType::Text => "text/plain",
             RawType::Javascript => "application/javascript",
-            RawType::Xml => "application/xml",
+            RawType::Xml | RawType::XmlText => "application/xml",
             RawType::Html => "text/html",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum AuthType {
+    #[default]
+    NoAuth,
+    BearerToken,
+    BasicAuth,
+}
+
+impl AuthType {
+    pub const ALL: [AuthType; 3] = [AuthType::NoAuth, AuthType::BearerToken, AuthType::BasicAuth];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            AuthType::NoAuth => "No Auth",
+            AuthType::BearerToken => "Bearer Token",
+            AuthType::BasicAuth => "Basic Auth",
         }
     }
 }
@@ -166,8 +200,18 @@ pub struct RequestSnapshot {
     pub body_type: BodyType,
     pub raw_type: RawType,
     pub raw_body: String,
+    #[serde(default)]
+    pub binary_file: Option<String>,
     pub form_rows: Vec<KeyValueRow>,
     pub urlencoded_rows: Vec<KeyValueRow>,
+    #[serde(default)]
+    pub auth_type: AuthType,
+    #[serde(default)]
+    pub auth_token: String,
+    #[serde(default)]
+    pub auth_username: String,
+    #[serde(default)]
+    pub auth_password: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
